@@ -611,7 +611,6 @@
         let ws = null;
         let selectedShip = null;
 
-        points = "18,2 32,34 18,26 4,34"
         const createShipSvg = (color = '#22d3ee', size = 36) => {
             const id = color.replace('#', '');
             return `
@@ -632,6 +631,7 @@
                         </linearGradient>
                     </defs>
                     <polygon 
+                        points="18,2 32,34 18,26 4,34" 
                         fill="url(#shipGrad-${id})"
                         filter="url(#glow-${id})"
                     />
