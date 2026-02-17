@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ghost Fleet Tracker | Global Command Center</title>
+    <meta name="description" content="Real-time IoT Dashboard for Global Cargo Fleet Tracking">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        display: ['Orbitron', 'monospace'],
+                        body: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                    colors: {
+                        'navy': {
+                            900: '#0a0e1a',
+                            800: '#111827',
+                            700: '#1a2236',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Orbitron:wght@400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
+
+    <style>
+        :root {
+            --neon-cyan: #0e7490;
+            --neon-emerald: #10b981;
+            --neon-purple: #7c3aed;
+            --neon-amber: #d97706;
+            --dark-primary: #030507;
+            --dark-secondary: #0a0d12;
+            --dark-tertiary: #111418;
+        }
+
+        * {
+            font-family: 'Inter', system-ui, sans-serif;
+        }
+
+        body {
+            background: #030507;
+        }
+
+        .font-display {
+            font-family: 'Orbitron', monospace;
+        }
+
+        .glass-card {
+            background: linear-gradient(135deg, rgba(8, 12, 18, 0.85) 0%, rgba(12, 16, 22, 0.8) 100%);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow:
+                0 4px 6px -1px rgba(0, 0, 0, 0.5),
+                0 2px 4px -1px rgba(0, 0, 0, 0.4);
+        }
+
+        .smooth-marker-transition {
+            transition: transform 1.5s cubic-bezier(0.25, 0.1, 0.25, 1);
+        }
+
+        .smooth-move {
+            transition: transform 1s linear, opacity 0.5s ease;
+        }
+
+        .glow-cyan {
+            box-shadow: 0 0 0 1px rgba(14, 116, 144, 0.25);
+        }
+
+        .glow-emerald {
+            box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.2);
+        }
+
+        .glow-purple {
+            box-shadow: 0 0 0 1px rgba(124, 58, 237, 0.2);
+        }
+
+        .glow-amber {
+            box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.2);
+        }
+
+        .text-glow-cyan {
+            text-shadow: none;
+        }
+
+        @keyframes pulse-ring {
+            0% {
+                transform: scale(0.8);
+                opacity: 1;
+            }
+
+            100% {
+                transform: scale(2);
+                opacity: 0;
+            }
+        }
+
+        .pulse-ring::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: inherit;
+            animation: pulse-ring 2s ease-out infinite;
+        }
+
+        @keyframes gradient-shift {
+
+            0%,
+            100% {
+                background-position: 0% 50%;
+            }
+
+            50% {
+                background-position: 100% 50%;
+            }
+        }
+
+        .animate-gradient {
+            background-size: 200% 200%;
+            animation: gradient-shift 8s ease infinite;
+        }
+
+        @keyframes status-pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+                transform: scale(1);
+            }
+
+            50% {
+                opacity: 0.7;
+                transform: scale(1.1);
+            }
+        }
+
+        .status-pulse {
+            animation: status-pulse 2s ease-in-out infinite;
+        }
+
+        .card-hover {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .card-hover:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 0 0 1px rgba(14, 116, 144, 0.4);
+        }
+
+        .vessel-item {
+            transition: all 0.2s ease;
+            border: 1px solid transparent;
+        }
+
+        .vessel-item:hover {
+            background: linear-gradient(135deg, rgba(34, 211, 238, 0.1) 0%, rgba(34, 211, 238, 0.05) 100%);
+            border-color: rgba(34, 211, 238, 0.3);
+            transform: translateX(4px);
+        }
+
+        .vessel-item.active {
+            background: linear-gradient(135deg, rgba(34, 211, 238, 0.15) 0%, rgba(34, 211, 238, 0.08) 100%);
+            border-color: rgba(34, 211, 238, 0.5);
+        }
+
+        #map {
+            background: var(--dark-primary);
+        }
+
+        .leaflet-control-zoom {
+            border: none !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3) !important;
+        }
+
+        .leaflet-control-zoom a {
+            background: rgba(17, 24, 39, 0.95) !important;
+            color: #94a3b8 !important;
+            border: 1px solid rgba(255, 255, 255, 0.1) !important;
+            backdrop-filter: blur(10px) !important;
+        }
+
+        .leaflet-control-zoom a:hover {
+            background: rgba(31, 41, 55, 0.95) !important;
+            color: #22d3ee !important;
+        }
+
+        .leaflet-popup-content-wrapper {
+            background: linear-gradient(135deg, rgba(17, 24, 39, 0.98) 0%, rgba(31, 41, 55, 0.95) 100%);
+            color: #e2e8f0;
+            border: 1px solid rgba(34, 211, 238, 0.3);
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5), 0 0 20px rgba(34, 211, 238, 0.1);
+            border-radius: 12px;
+            backdrop-filter: blur(10px);
+        }
+
+        .leaflet-popup-tip {
+            background: rgba(17, 24, 39, 0.98);
+            border-top: 1px solid rgba(34, 211, 238, 0.3);
+        }
+
+        .leaflet-popup-close-button {
+            color: #94a3b8 !important;
+        }
+
+        .leaflet-popup-close-button:hover {
+            color: #22d3ee !important;
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(17, 24, 39, 0.5);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: linear-gradient(180deg, #22d3ee 0%, #0891b2 100%);
+            border-radius: 3px;
+        }
+
+        .grid-pattern {
+            background-image:
+                linear-gradient(rgba(14, 116, 144, 0.015) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(14, 116, 144, 0.015) 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
+
+        @keyframes data-flow {
+            0% {
+                background-position: 0% 0%;
+            }
+
+            100% {
+                background-position: 200% 0%;
+            }
+        }
+
+        .data-flow-bar {
+            background: linear-gradient(90deg, transparent 0%, rgba(14, 116, 144, 0.15) 50%, transparent 100%);
+            background-size: 200% 100%;
+            animation: data-flow 3s linear infinite;
+        }
+
+        .counter-value {
+            transition: all 0.3s ease-out;
+        }
+
+        .interactive {
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .interactive:active {
+            transform: scale(0.98);
+        }
+
+        .apexcharts-series-path {
+            filter: drop-shadow(0 0 5px rgba(34, 211, 238, 0.7));
+            stroke-width: 3px;
+        }
+    </style>
+</head>
+
+<body class="text-slate-100 min-h-screen grid-pattern overflow-hidden">
+
+    <header class="fixed top-0 left-0 right-0 z-50 h-16">
+        <div class="h-full glass-card border-t-0 border-l-0 border-r-0 border-b border-white/5">
+            <div class="flex items-center justify-between h-full px-6">
+                <div class="flex items-center gap-4">
+                    <div class="relative">
+                        <div class="w-11 h-11 rounded-xl flex items-center justify-center p-1">
+                            <svg class="w-full h-full text-white" viewBox="0 0 499 499" fill="none"
+                                xmlns="http://www.w3.org/2000/svg">
+                                <circle cx="249.5" cy="249.5" r="130.5" fill="url(#paint0_linear_4017_259)" />
+                                <circle cx="249.5" cy="249.5" r="15.5" fill="white" />
+                                <path
+                                    d="M485.622 330.101C470.796 373.535 444.277 412.038 408.982 441.374C373.688 470.71 330.985 489.743 285.573 496.378C240.161 503.014 193.798 496.995 151.585 478.984C109.373 460.973 72.9456 431.668 46.3117 394.292C19.6777 356.916 3.8689 312.919 0.62429 267.139C-2.62032 221.359 6.82503 175.572 27.9213 134.813C49.0175 94.0544 80.9471 59.9044 120.198 36.1197C159.448 12.335 204.498 -0.162614 250.393 0.00159708L249.5 249.5L485.622 330.101Z"
+                                    fill="url(#paint1_linear_4017_259)" />
+                                <path
+                                    d="M249.5 0C249.758 4.15834 250.017 8.31667 250.275 12.475C254.925 87.325 259.575 162.175 264.225 237.025C264.483 241.183 264.742 245.342 265 249.5C254.667 249.5 244.333 249.5 234 249.5C234.258 245.342 234.517 241.183 234.775 237.025C239.425 162.175 244.075 87.325 248.725 12.475C248.983 8.31667 249.242 4.15834 249.5 0Z"
+                                    fill="white" />
+                                <linearGradient id="paint0_linear_4017_259" x1="249.5" y1="119" x2="249.5" y2="380"
+                                    gradientUnits="userSpaceOnUse">
+                                    <stop stop-color="white" stop-opacity="0" />
+                                    <stop offset="1" stop-color="white" />
+                                </linearGradient>
+                                <linearGradient id="paint1_linear_4017_259" x1="249.5" y1="499" x2="249.5" y2="0"
+                                    gradientUnits="userSpaceOnUse">
+                                    <stop stop-color="white" stop-opacity="0" />
+                                    <stop offset="1" stop-color="white" />
+                                </linearGradient>
+                                </defs>
+                            </svg>
+                        </div>
+                        <div
+                            class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-400 rounded-full border-2 border-navy-900 status-pulse">
+                        </div>
+                    </div>
+                    <div>
+                        <h1 class="font-display text-lg font-bold tracking-wider text-cyan-400 text-glow-cyan">GHOST
+                            FLEET</h1>
+                        <p class="text-[10px] text-slate-500 uppercase tracking-[0.2em] font-medium">Global Command
+                            Center</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-8">
+                    <div
+                        class="flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+                        <span class="relative flex h-2 w-2">
+                            <span
+                                class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                            <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
+                        </span>
+                        <span class="text-xs font-semibold text-emerald-400 uppercase tracking-wider">Live
+                            Tracking</span>
+                    </div>
+
+                    <div class="hidden md:flex items-center gap-6 text-xs text-slate-500">
+                        <div class="flex items-center gap-2">
+                            <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0">
+                                </path>
+                            </svg>
+                            <span>MQTT Connected</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <svg class="w-4 h-4 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                            </svg>
+                            <span>WebSocket Active</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-4">
+                    <div id="ws-status" class="flex items-center gap-2 text-xs">
+                        <span class="w-2 h-2 rounded-full bg-yellow-400 status-pulse"></span>
+                        <span class="text-yellow-400 font-medium">Connecting...</span>
+                    </div>
+                    <div class="w-px h-6 bg-white/10"></div>
+                    <div id="current-time" class="font-display text-base text-cyan-400 tracking-wider font-semibold">
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="h-0.5 data-flow-bar"></div>
+    </header>
+
+    <div class="flex pt-16 h-screen">
+
+        <aside class="w-80 glass-card border-t-0 border-l-0 border-b-0 flex flex-col">
+            <div class="p-5 border-b border-white/5">
+                <div class="flex items-center justify-between mb-1">
+                    <h2 class="font-display text-xs font-semibold tracking-wider text-slate-400">FLEET REGISTRY</h2>
+                    <span id="vessel-count-badge"
+                        class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">0</span>
+                </div>
+                <p class="text-[11px] text-slate-600">Real-time vessel monitoring</p>
+            </div>
+
+            <div id="vessel-list" class="flex-1 overflow-y-auto p-3 space-y-2">
+                <div class="flex flex-col items-center justify-center py-12 text-slate-500">
+                    <div class="relative mb-4">
+                        <div class="w-12 h-12 rounded-full border-2 border-cyan-500/30 border-t-cyan-400 animate-spin">
+                        </div>
+                    </div>
+                    <p class="text-xs font-medium">Awaiting telemetry...</p>
+                    <p class="text-[10px] text-slate-600 mt-1">Connecting to fleet sensors</p>
+                </div>
+            </div>
+
+            <div class="p-4 border-t border-white/5 bg-navy-900/50">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="text-slate-500">Last Update</span>
+                    <span id="last-update" class="text-slate-400 font-mono">--:--:--</span>
+                </div>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col p-4 gap-4 overflow-hidden">
+
+            <div class="grid grid-cols-4 gap-4">
+                <div class="glass-card rounded-2xl p-5 glow-cyan card-hover relative overflow-hidden group">
+                    <div
+                        class="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-cyan-500/10 to-transparent rounded-full -translate-y-1/2 translate-x-1/2 group-hover:scale-110 transition-transform">
+                    </div>
+                    <div class="relative">
+                        <div class="flex items-center gap-2 mb-3">
+                            <div class="p-2 rounded-lg bg-cyan-500/10">
+                                <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path>
+                                </svg>
+                            </div>
+                            <span class="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">Active
+                                Vessels</span>
+                        </div>
+                        <p id="stat-vessels" class="font-display text-4xl font-bold text-white counter-value">0</p>
+                        <p class="text-xs text-emerald-400 mt-2 flex items-center gap-1">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                            All systems nominal
+                        </p>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 glow-emerald card-hover relative overflow-hidden group">
+                    <div
+                        class="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-emerald-500/10 to-transparent rounded-full -translate-y-1/2 translate-x-1/2 group-hover:scale-110 transition-transform">
+                    </div>
+                    <div class="relative">
+                        <div class="flex items-center gap-2 mb-3">
+                            <div class="p-2 rounded-lg bg-emerald-500/10">
+                                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                                </svg>
+                            </div>
+                            <span class="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">Fleet
+                                Speed</span>
+                        </div>
+                        <p class="font-display text-4xl font-bold text-white counter-value">
+                            <span id="stat-speed">0.0</span>
+                            <span class="text-lg text-slate-500 ml-1">kn</span>
+                        </p>
+                        <p class="text-xs text-slate-500 mt-2">Average across fleet</p>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 glow-purple card-hover relative overflow-hidden group">
+                    <div
+                        class="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-purple-500/10 to-transparent rounded-full -translate-y-1/2 translate-x-1/2 group-hover:scale-110 transition-transform">
+                    </div>
+                    <div class="relative">
+                        <div class="flex items-center gap-2 mb-3">
+                            <div class="p-2 rounded-lg bg-purple-500/10">
+                                <svg class="w-4 h-4 text-purple-400" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z">
+                                    </path>
+                                </svg>
+                            </div>
+                            <span class="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">Fuel
+                                Reserve</span>
+                        </div>
+                        <p class="font-display text-4xl font-bold text-white counter-value">
+                            <span id="stat-fuel">0.0</span>
+                            <span class="text-lg text-slate-500 ml-1">%</span>
+                        </p>
+                        <div class="mt-2 h-1.5 bg-slate-700/50 rounded-full overflow-hidden">
+                            <div id="fuel-bar"
+                                class="h-full bg-gradient-to-r from-purple-500 to-purple-400 rounded-full transition-all duration-500"
+                                style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 glow-amber card-hover relative overflow-hidden group">
+                    <div
+                        class="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-amber-500/10 to-transparent rounded-full -translate-y-1/2 translate-x-1/2 group-hover:scale-110 transition-transform">
+                    </div>
+                    <div class="relative">
+                        <div class="flex items-center gap-2 mb-3">
+                            <div class="p-2 rounded-lg bg-amber-500/10">
+                                <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z">
+                                    </path>
+                                </svg>
+                            </div>
+                            <span
+                                class="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">System</span>
+                        </div>
+                        <p id="stat-status" class="font-display text-2xl font-bold text-emerald-400 tracking-wider">
+                            ONLINE</p>
+                        <p class="text-xs text-slate-500 mt-2 flex items-center gap-1.5">
+                            <svg class="w-3 h-3 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01">
+                                </path>
+                            </svg>
+                            broker.hivemq.com
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex-1 glass-card rounded-2xl overflow-hidden relative glow-cyan">
+                <div id="map" class="w-full h-full"></div>
+                <div class="absolute top-4 left-4 z-[1000] glass-card rounded-xl px-4 py-2.5 flex items-center gap-3">
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-3 rounded-full bg-cyan-400 shadow-lg shadow-cyan-400/50"></span>
+                        <span class="text-xs text-slate-400">Vessel</span>
+                    </div>
+                    <div class="w-px h-4 bg-white/10"></div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-3 rounded-full bg-purple-400 shadow-lg shadow-purple-400/50"></span>
+                        <span class="text-xs text-slate-400">Selected</span>
+                    </div>
+                </div>
+
+                <div class="absolute top-4 right-4 z-[1000] flex flex-col gap-2">
+                    <button onclick="resetMapView()"
+                        class="glass-card w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-cyan-400 hover:glow-cyan transition-all interactive"
+                        title="Reset View">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4">
+                            </path>
+                        </svg>
+                    </button>
+                    <button onclick="fitAllVessels()"
+                        class="glass-card w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-cyan-400 hover:glow-cyan transition-all interactive"
+                        title="Fit All">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7">
+                            </path>
+                        </svg>
+                    </button>
+                </div>
+
+                <div id="coords-display"
+                    class="absolute bottom-4 left-4 z-[1000] glass-card rounded-lg px-3 py-1.5 text-xs text-slate-500 font-mono">
+                    Hover for coordinates
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+                <div class="glass-card rounded-2xl p-5 glow-emerald h-44">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-3">
+                            <div class="p-2 rounded-lg bg-emerald-500/10">
+                                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z">
+                                    </path>
+                                </svg>
+                            </div>
+                            <div>
+                                <h3 class="font-display text-xs font-semibold tracking-wider text-slate-300">FUEL
+                                    ANALYTICS</h3>
+                                <p class="text-[10px] text-slate-500">Average fleet consumption</p>
+                            </div>
+                        </div>
+                        <span class="text-[10px] text-slate-600"></span>
+                    </div>
+                    <div id="fuel-chart" class="h-24"></div>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 glow-cyan h-44">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-3">
+                            <div class="p-2 rounded-lg bg-cyan-500/10">
+                                <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                                </svg>
+                            </div>
+                            <div>
+                                <h3 class="font-display text-xs font-semibold tracking-wider text-slate-300">SPEED
+                                    ANALYTICS</h3>
+                                <p class="text-[10px] text-slate-500">Average fleet velocity</p>
+                            </div>
+                        </div>
+                        <span class="text-[10px] text-slate-600"></span>
+                    </div>
+                    <div id="speed-chart" class="h-24"></div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <script>
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const WS_URL = `${protocol}//${window.location.host}/ws`;
+        const MAX_CHART_POINTS = 100;
+
+        let ships = {};
+        let markers = {};
+        let fuelData = [];
+        let speedData = [];
+        let fuelChart = null;
+        let speedChart = null;
+        let ws = null;
+        let selectedShip = null;
+
+        points = "18,2 32,34 18,26 4,34"
+        const createShipSvg = (color = '#22d3ee', size = 36) => {
+            const id = color.replace('#', '');
+            return `
+                <svg width="${size}" height="${size}" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <filter id="glow-${id}" x="-50%" y="-50%" width="200%" height="200%">
+                            <feGaussianBlur stdDeviation="2" result="blur"/>
+                            <feFlood flood-color="${color}" flood-opacity="0.6"/>
+                            <feComposite in2="blur" operator="in"/>
+                            <feMerge>
+                                <feMergeNode/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                        <linearGradient id="shipGrad-${id}" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:${color};stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:${color};stop-opacity:0.7" />
+                        </linearGradient>
+                    </defs>
+                    <polygon 
+                        fill="url(#shipGrad-${id})"
+                        filter="url(#glow-${id})"
+                    />
+                    <circle cx="18" cy="16" r="3" fill="white" opacity="0.9"/>
+                    <circle cx="18" cy="16" r="1.5" fill="${color}"/>
+                </svg>
+            `;
+        };
+
+        const createShipIcon = (heading = 0, color = '#22d3ee') => {
+            return L.divIcon({
+                html: `
+                    <div class="relative w-full h-full flex items-center justify-center smooth-marker-transition" style="transform: rotate(${heading}deg); transform-origin: center;">
+                        <span class="absolute inline-flex h-3/4 w-3/4 animate-ping rounded-full opacity-75" style="background-color: ${color}"></span>
+                        <div class="relative z-10">${createShipSvg(color)}</div>
+                    </div>
+                `,
+                className: 'smooth-move',
+                iconSize: [36, 36],
+                iconAnchor: [18, 18],
+            });
+        };
+
+        const map = L.map('map', {
+            center: [25, 0],
+            zoom: 2,
+            zoomControl: false,
+            attributionControl: false,
+        });
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            subdomains: 'abcd',
+            maxZoom: 19
+        }).addTo(map);
+
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+        // L.control.attribution({ position: 'bottomright', prefix: false })
+        //     .addAttribution('© <a href="https://carto.com/">CARTO</a>')
+        //     .addTo(map);
+
+        map.on('mousemove', (e) => {
+            document.getElementById('coords-display').textContent =
+                `${e.latlng.lat.toFixed(4)}°, ${e.latlng.lng.toFixed(4)}°`;
+        });
+
+        function resetMapView() {
+            map.setView([25, 0], 2);
+        }
+
+        function fitAllVessels() {
+            const positions = Object.values(ships).map(s => [s.position.lat, s.position.lng]);
+            if (positions.length > 0) {
+                map.fitBounds(positions, { padding: [50, 50] });
+            }
+        }
+
+        const baseChartOptions = {
+            chart: {
+                type: 'area',
+                height: 96,
+                sparkline: { enabled: false },
+                toolbar: { show: false },
+                animations: { enabled: true, easing: 'easeinout', dynamicAnimation: { speed: 400 } },
+                background: 'transparent',
+                fontFamily: 'Inter, system-ui, sans-serif',
+            },
+            dataLabels: { enabled: false },
+            stroke: { curve: 'smooth', width: 2 },
+            fill: {
+                type: 'gradient',
+                gradient: { shadeIntensity: 1, opacityFrom: 0.4, opacityTo: 0.05, stops: [0, 100] }
+            },
+            xaxis: { type: 'numeric', labels: { show: false }, axisBorder: { show: false }, axisTicks: { show: false } },
+            grid: { borderColor: 'rgba(100, 116, 139, 0.1)', strokeDashArray: 4, padding: { left: 10, right: 10 } },
+            tooltip: { enabled: true, theme: 'dark', style: { fontSize: '11px' } }
+        };
+
+        fuelChart = new ApexCharts(document.getElementById('fuel-chart'), {
+            ...baseChartOptions,
+            series: [{ name: 'Avg Fuel', data: [] }],
+            colors: ['#10b981'],
+            yaxis: { labels: { show: true, style: { colors: '#64748b', fontSize: '10px' }, formatter: (val) => val.toFixed(0) } },
+            tooltip: { ...baseChartOptions.tooltip, y: { formatter: (val) => val.toFixed(0) + '%' } }
+        });
+        fuelChart.render();
+
+        speedChart = new ApexCharts(document.getElementById('speed-chart'), {
+            ...baseChartOptions,
+            series: [{ name: 'Avg Speed', data: [] }],
+            colors: ['#0e7490'],
+            yaxis: { labels: { show: true, style: { colors: '#64748b', fontSize: '10px' }, formatter: (val) => val.toFixed(0) } },
+            tooltip: { ...baseChartOptions.tooltip, y: { formatter: (val) => val.toFixed(0) + ' kn' } }
+        });
+        speedChart.render();
+
+        function updateShip(data) {
+            const shipId = data.ship_id;
+            ships[shipId] = data;
+
+            const pos = [data.position.lat, data.position.lng];
+            const color = selectedShip === shipId ? '#a78bfa' : '#22d3ee';
+
+            if (markers[shipId]) {
+                markers[shipId].setLatLng(pos);
+                markers[shipId].setIcon(createShipIcon(data.heading, color));
+            } else {
+                markers[shipId] = L.marker(pos, {
+                    icon: createShipIcon(data.heading, color)
+                }).addTo(map);
+
+                markers[shipId].on('click', () => selectShip(shipId));
+            }
+
+            markers[shipId].bindPopup(`
+                <div class="p-1">
+                    <div class="font-semibold text-cyan-400 text-sm mb-0.5">${data.name}</div>
+                    <div class="text-xs text-slate-400 mb-2">${data.type}</div>
+                    <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                        <div class="text-slate-500">Speed</div>
+                        <div class="text-emerald-400 font-medium">${Math.round(data.speed)} kn</div>
+                        <div class="text-slate-500">Heading</div>
+                        <div class="text-cyan-400 font-medium">${data.heading.toFixed(0)}°</div>
+                        <div class="text-slate-500">Fuel</div>
+                        <div class="text-purple-400 font-medium">${Math.round(data.fuel_level)}%</div>
+                        <div class="text-slate-500">Position</div>
+                        <div class="text-slate-300 font-mono text-[10px]">${data.position.lat.toFixed(3)}, ${data.position.lng.toFixed(3)}</div>
+                    </div>
+                </div>
+            `, { className: 'custom-popup' });
+
+            updateVesselList();
+            updateStats();
+            updateChart();
+            updateLastUpdate();
+        }
+
+        function updateVesselList() {
+            const container = document.getElementById('vessel-list');
+            const sortedShips = Object.values(ships).sort((a, b) => a.ship_id.localeCompare(b.ship_id));
+
+            document.getElementById('vessel-count-badge').textContent = sortedShips.length;
+
+            container.innerHTML = sortedShips.map(ship => {
+                const fuelColor = ship.fuel_level > 50 ? 'emerald' : ship.fuel_level > 25 ? 'amber' : 'red';
+                return `
+                    <div class="vessel-item p-3.5 rounded-xl cursor-pointer ${selectedShip === ship.ship_id ? 'active' : ''}"
+                         onclick="selectShip('${ship.ship_id}')">
+                        <div class="flex items-start justify-between mb-2">
+                            <div>
+                                <div class="font-semibold text-sm text-white">${ship.name}</div>
+                                <div class="text-[10px] text-slate-500 uppercase tracking-wider">${ship.type}</div>
+                            </div>
+                            <div class="flex items-center gap-1">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400 status-pulse"></span>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 mt-3">
+                            <div class="text-center p-2 rounded-lg bg-slate-800/50">
+                                <div class="text-[10px] text-slate-500 mb-0.5">Speed</div>
+                                <div class="text-xs font-semibold text-emerald-400">${Math.round(ship.speed)} kn</div>
+                            </div>
+                            <div class="text-center p-2 rounded-lg bg-slate-800/50">
+                                <div class="text-[10px] text-slate-500 mb-0.5">Heading</div>
+                                <div class="text-xs font-semibold text-cyan-400">${ship.heading.toFixed(0)}°</div>
+                            </div>
+                            <div class="text-center p-2 rounded-lg bg-slate-800/50">
+                                <div class="text-[10px] text-slate-500 mb-0.5">Fuel</div>
+                                <div class="text-xs font-semibold text-${fuelColor}-400">${Math.round(ship.fuel_level)}%</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function selectShip(shipId) {
+            selectedShip = selectedShip === shipId ? null : shipId;
+            const ship = ships[shipId];
+
+            if (ship && selectedShip) {
+                map.flyTo([ship.position.lat, ship.position.lng], 6, { duration: 1 });
+                markers[shipId].openPopup();
+            }
+
+            Object.keys(markers).forEach(id => {
+                const color = id === selectedShip ? '#a78bfa' : '#22d3ee';
+                const heading = ships[id]?.heading || 0;
+                markers[id].setIcon(createShipIcon(heading, color));
+            });
+
+            updateVesselList();
+        }
+
+        function updateStats() {
+            const shipList = Object.values(ships);
+            const count = shipList.length;
+
+            document.getElementById('stat-vessels').textContent = count;
+
+            if (count > 0) {
+                const avgSpeed = shipList.reduce((sum, s) => sum + s.speed, 0) / count;
+                const avgFuel = shipList.reduce((sum, s) => sum + s.fuel_level, 0) / count;
+
+                document.getElementById('stat-speed').textContent = avgSpeed.toFixed(1);
+                document.getElementById('stat-fuel').textContent = avgFuel.toFixed(1);
+                document.getElementById('fuel-bar').style.width = `${avgFuel}%`;
+            }
+        }
+
+        function updateChart() {
+            const shipList = Object.values(ships);
+            if (shipList.length === 0) return;
+
+            const avgFuel = shipList.reduce((sum, s) => sum + s.fuel_level, 0) / shipList.length;
+            const avgSpeed = shipList.reduce((sum, s) => sum + s.speed, 0) / shipList.length;
+
+            fuelData.push(avgFuel);
+            speedData.push(avgSpeed);
+
+            if (fuelData.length > MAX_CHART_POINTS) fuelData.shift();
+            if (speedData.length > MAX_CHART_POINTS) speedData.shift();
+
+            fuelChart.updateSeries([{ name: 'Avg Fuel', data: fuelData.map((val, idx) => ({ x: idx, y: val })) }]);
+            speedChart.updateSeries([{ name: 'Avg Speed', data: speedData.map((val, idx) => ({ x: idx, y: val })) }]);
+        }
+
+        function updateLastUpdate() {
+            const now = new Date();
+            document.getElementById('last-update').textContent = now.toLocaleTimeString('en-US', {
+                hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+        }
+
+        function connectWebSocket() {
+            ws = new WebSocket(WS_URL);
+
+            ws.onopen = () => {
+                console.log('[WS] Connected');
+                document.getElementById('ws-status').innerHTML = `
+                    <span class="relative flex h-2 w-2">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
+                    </span>
+                    <span class="text-emerald-400 font-medium">Connected</span>
+                `;
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    updateShip(data);
+                } catch (e) {
+                    console.error('[WS] Parse error:', e);
+                }
+            };
+
+            ws.onclose = () => {
+                console.log('[WS] Disconnected, reconnecting...');
+                document.getElementById('ws-status').innerHTML = `
+                    <span class="w-2 h-2 rounded-full bg-yellow-400 status-pulse"></span>
+                    <span class="text-yellow-400 font-medium">Reconnecting...</span>
+                `;
+                setTimeout(connectWebSocket, 2000);
+            };
+
+            ws.onerror = (error) => {
+                console.error('[WS] Error:', error);
+                document.getElementById('ws-status').innerHTML = `
+                    <span class="w-2 h-2 rounded-full bg-red-400"></span>
+                    <span class="text-red-400 font-medium">Error</span>
+                `;
+            };
+        }
+
+        function updateClock() {
+            const now = new Date();
+            const time = now.toLocaleTimeString('en-US', {
+                hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+            document.getElementById('current-time').textContent = time;
+        }
+
+        updateClock();
+        setInterval(updateClock, 1000);
+        connectWebSocket();
+    </script>
+</body>
+
+</html>
